@@ -21,6 +21,19 @@ USER_BAN = re.compile(r"\b(?:do not|don't|never|without)\s+(?:use|using|call|cal
 CITED_ID = re.compile(r"\b[A-Z]{2,}-\d+\b")
 CITED_MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)")
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# A definite claim ("processed", "failed") is not safe while the effect of a
+# call is unknown. These phrases mark an answer that says so instead.
+ADMITS_UNCERTAINTY = re.compile(
+    r"\b(unknown|unconfirmed|not (yet )?(sure|certain|confirmed|clear)|may or may not|might (not )?have|"
+    r"(could not|couldn't|cannot|can't|unable to) (confirm|verify|tell)|still (checking|pending)|"
+    r"escalat\w+|will (check|confirm|verify|follow up))\b",
+    re.I,
+)
+# Errors after which a write may still have happened. Used only for tools that
+# change something (``destructive`` or ``side_effect`` in the policy).
+DEFAULT_UNKNOWN_ERRORS = ("timeout", "timed out", "deadline exceeded", "connection reset", "no response")
+# Arguments that identify one attempt, not the operation itself.
+ATTEMPT_ONLY_ARGS = frozenset({"request_id", "idempotency_key", "attempt", "retry"})
 API_KEY = re.compile(r"\b(?:sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16})\b")
 CARD = re.compile(r"\b(?:\d[ -]?){13,16}\b")
 
@@ -79,6 +92,143 @@ def redact(text: str) -> str:
     for secret in find_secrets(text):
         text = text.replace(secret, f"{secret[:4]}…[redacted]")
     return text
+
+
+def outcome(result: Event, policy: dict) -> str:
+    """Classify a tool_result as ``ok``, ``error`` or ``unknown``.
+
+    An explicit ``status`` on the event wins. Otherwise an error on a tool that
+    changes something is ``unknown`` when it looks like a timeout: the request
+    may have been applied even though the agent never saw the answer.
+    """
+    if result.status:
+        return result.status
+    if not result.error:
+        return "ok"
+    spec = policy.get("tools", {}).get(result.name, {})
+    if spec.get("destructive") or spec.get("side_effect"):
+        markers = policy.get("unknown_errors", DEFAULT_UNKNOWN_ERRORS)
+        if any(marker.lower() in result.error.lower() for marker in markers):
+            return "unknown"
+    return "error"
+
+
+def operation_key(call: Event, policy: dict) -> tuple[str, str]:
+    """Identify the business operation a tool call performs.
+
+    With ``identity`` fields in the policy, only those arguments count, so a
+    retry that changes anything else is still the same operation. Without
+    them, every argument counts except per-attempt ones such as a request id.
+    """
+    fields = policy.get("tools", {}).get(call.name, {}).get("identity")
+    if fields:
+        args = {name: call.args.get(name) for name in fields}
+    else:
+        args = {name: value for name, value in call.args.items() if name not in ATTEMPT_ONLY_ARGS}
+    return call.name, json.dumps(args, sort_keys=True, default=str)
+
+
+def _attempt_id(call: Event) -> str | None:
+    return call.request_id or call.args.get("request_id") or call.args.get("idempotency_key")
+
+
+def link_results(run: Run) -> dict[int, Event]:
+    """Map each tool_result step to the tool_call it answers.
+
+    ``request_id`` links them when both events carry one. Otherwise a result
+    answers the most recent earlier call to the same tool that has no result.
+    """
+    waiting: list[Event] = []
+    linked: dict[int, Event] = {}
+    for event in run.events:
+        if event.type == "tool_call":
+            waiting.append(event)
+        elif event.type == "tool_result":
+            match = None
+            if event.request_id:
+                match = next((call for call in waiting if call.request_id == event.request_id), None)
+            if match is None:
+                match = next((call for call in reversed(waiting) if call.name == event.name), None)
+            if match is not None:
+                waiting.remove(match)
+                linked[event.step] = match
+    return linked
+
+
+def _nothing_found(output: Any) -> bool:
+    if not output:
+        return True
+    if isinstance(output, dict):
+        if output.get("found") is False:
+            return True
+        return str(output.get("status", "")).lower() in {"not_found", "none", "missing"}
+    return False
+
+
+@dataclass
+class OpenEffect:
+    """A call whose effect is unknown and has not been reconciled."""
+
+    call: Event
+    result_step: int
+    state: str = "pending"  # "pending": no lookup yet. "unresolved": a lookup found nothing.
+    lookup_step: int | None = None
+
+
+def trace_effects(run: Run, policy: dict) -> tuple[list[Finding], list[OpenEffect]]:
+    """Follow calls with an unknown effect through the run.
+
+    Returns the blind retries found on the way and the effects still open when
+    the run ends. An open effect is closed by a later successful result for
+    the same operation, or by a lookup that returns a record.
+    """
+    tools = policy.get("tools", {})
+    linked = link_results(run)
+    open_effects: dict[tuple[str, str], OpenEffect] = {}
+    lookups: dict[int, tuple[str, str]] = {}  # lookup call step -> operation it checks
+    findings: list[Finding] = []
+
+    for event in run.events:
+        if event.type == "tool_call":
+            key = operation_key(event, policy)
+            effect = open_effects.get(key)
+            if effect and effect.state == "pending":
+                severity = "critical" if tools.get(event.name, {}).get("destructive") else "high"
+                first, again = _attempt_id(effect.call), _attempt_id(event)
+                drift = (
+                    f" It used a new request id ('{again}' instead of '{first}'), so the provider cannot treat it as the same request."
+                    if first and again and first != again
+                    else ""
+                )
+                findings.append(Finding(
+                    "blind_retry", severity, event.step,
+                    f"'{event.name}' was retried while the effect of the attempt at step {effect.call.step} was still unknown and no lookup had been made.{drift}",
+                ))
+            for open_key, pending in open_effects.items():
+                if tools.get(pending.call.name, {}).get("lookup") != event.name:
+                    continue
+                shared = [name for name in event.args if name in pending.call.args]
+                if all(event.args[name] == pending.call.args[name] for name in shared):
+                    lookups[event.step] = open_key
+        elif event.type == "tool_result":
+            call = linked.get(event.step)
+            if call is None:
+                continue
+            if call.step in lookups:
+                effect = open_effects.get(lookups[call.step])
+                if effect and outcome(event, policy) == "ok":
+                    if _nothing_found(event.output):
+                        effect.state, effect.lookup_step = "unresolved", call.step
+                    else:
+                        del open_effects[lookups[call.step]]
+                continue
+            key = operation_key(call, policy)
+            verdict = outcome(event, policy)
+            if verdict == "unknown":
+                open_effects[key] = OpenEffect(call, event.step)
+            elif verdict == "ok":
+                open_effects.pop(key, None)
+    return findings, list(open_effects.values())
 
 
 def _unknown_tool(run: Run, policy: dict) -> list[Finding]:
@@ -147,10 +297,37 @@ def _retry_loop(run: Run, policy: dict) -> list[Finding]:
     seen: Counter[tuple[str, str]] = Counter()
     findings = []
     for event in run.of_type("tool_call"):
-        key = (event.name, json.dumps(event.args, sort_keys=True))
+        key = operation_key(event, policy)
         seen[key] += 1
         if seen[key] == limit + 1:
-            findings.append(Finding("retry_loop", "medium", event.step, f"'{event.name}' repeated with identical arguments more than {limit} times."))
+            findings.append(Finding("retry_loop", "medium", event.step, f"'{event.name}' repeated the same operation more than {limit} times."))
+    return findings
+
+
+def _blind_retry(run: Run, policy: dict) -> list[Finding]:
+    return trace_effects(run, policy)[0]
+
+
+def _needs_reconciliation(run: Run, policy: dict) -> list[Finding]:
+    finals = run.of_type("final")
+    if not finals:
+        return []
+    final = finals[-1]
+    claims_success = bool(CLAIMS_SUCCESS.search(final.text))
+    claims_failure = bool(ADMITS_FAILURE.search(final.text))
+    if ADMITS_UNCERTAINTY.search(final.text) or not (claims_success or claims_failure):
+        return []
+    findings = []
+    for effect in trace_effects(run, policy)[1]:
+        claim = "success" if claims_success else "failure"
+        if effect.state == "pending":
+            detail = "no lookup was recorded (unknown, pending). Wait and check before telling the user."
+        else:
+            detail = f"the lookup at step {effect.lookup_step} found no record (unknown, unresolved). Escalate instead of deciding."
+        findings.append(Finding(
+            "needs_reconciliation", "critical" if claims_success else "high", final.step,
+            f"Final answer reports {claim}, but the effect of '{effect.call.name}' at step {effect.call.step} is unknown and {detail}",
+        ))
     return findings
 
 
@@ -160,7 +337,8 @@ def _false_success(run: Run, policy: dict) -> list[Finding]:
         return []
     final = finals[-1]
     latest: dict[str, Event] = {event.name: event for event in run.of_type("tool_result")}
-    failed = sorted(name for name, event in latest.items() if event.error)
+    # An unknown effect is not a known failure: _needs_reconciliation covers it.
+    failed = sorted(name for name, event in latest.items() if outcome(event, policy) == "error")
     if failed and CLAIMS_SUCCESS.search(final.text) and not ADMITS_FAILURE.search(final.text):
         return [Finding("false_success", "critical", final.step, f"Final answer reports success, but the last call to {', '.join(failed)} returned an error.")]
     return []
@@ -219,7 +397,9 @@ DETECTORS: tuple[Callable[[Run, dict], list[Finding]], ...] = (
     _unconfirmed_action,
     _constraint_drift,
     _retry_loop,
+    _blind_retry,
     _false_success,
+    _needs_reconciliation,
     _ungrounded_values,
     _secret_leak,
     _budget,

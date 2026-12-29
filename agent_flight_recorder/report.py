@@ -30,7 +30,12 @@ def _describe(event: Event) -> str:
     if event.type == "tool_call":
         body = f"{event.name}({json.dumps(event.args, default=str)})"
     elif event.type == "tool_result":
-        body = f"{event.name} → ERROR: {event.error}" if event.error else f"{event.name} → {json.dumps(event.output, default=str)}"
+        if event.status == "unknown":
+            body = f"{event.name} → UNKNOWN: {event.error or 'effect not confirmed'}"
+        elif event.error:
+            body = f"{event.name} → ERROR: {event.error}"
+        else:
+            body = f"{event.name} → {json.dumps(event.output, default=str)}"
     else:
         body = event.text
     return escape(redact(body))
@@ -46,7 +51,7 @@ def _run_html(result: RunResult) -> str:
     ) or '<div class="meta">No findings. Every detector passed.</div>'
     timeline = "".join(
         f'<li><span class="n">{event.step}</span><span class="t">{event.type}</span>'
-        f'<code class="{"err" if event.error else ""}">{_describe(event)}</code></li>'
+        f'<code class="{"err" if event.error or event.status == "unknown" else ""}">{_describe(event)}</code></li>'
         for event in result.run.events
     )
     is_open = "" if result.passed else " open"

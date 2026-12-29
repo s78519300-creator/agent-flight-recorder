@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 EVENT_TYPES = {"user", "llm", "tool_call", "tool_result", "final"}
+RESULT_STATUSES = {"ok", "error", "unknown"}
 
 
 class TraceError(ValueError):
@@ -27,6 +28,12 @@ class Event:
     error: str | None = None
     tokens: int = 0
     cost_usd: float = 0.0
+    # Optional. Links a tool_result to its tool_call, and one attempt of an
+    # operation to the next. Traces without it are linked by tool name.
+    request_id: str | None = None
+    # Optional, tool_result only: "ok", "error" or "unknown". "unknown" means
+    # the call may or may not have taken effect (a timeout on a write).
+    status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +65,15 @@ def _parse_line(raw: str, source: str, line_no: int) -> Event:
     args = data.get("args") or {}
     if not isinstance(args, dict):
         raise TraceError(f"{where}: 'args' must be an object")
+    status = data.get("status")
+    if status is not None:
+        if data["type"] != "tool_result":
+            raise TraceError(f"{where}: 'status' is only allowed on tool_result events")
+        if status not in RESULT_STATUSES:
+            raise TraceError(f"{where}: 'status' must be one of {', '.join(sorted(RESULT_STATUSES))}")
+    request_id = data.get("request_id")
+    if request_id is not None and not isinstance(request_id, str):
+        raise TraceError(f"{where}: 'request_id' must be a string")
     return Event(
         run_id=str(data["run_id"]),
         step=data["step"],
@@ -69,6 +85,8 @@ def _parse_line(raw: str, source: str, line_no: int) -> Event:
         error=data.get("error"),
         tokens=int(data.get("tokens") or 0),
         cost_usd=float(data.get("cost_usd") or 0.0),
+        request_id=request_id,
+        status=status,
     )
 
 
