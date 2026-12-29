@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-flight-recorder"
-version = "0.2.0"
+version = "0.3.0"
 description = "A black box for AI agents: audit traces for unsafe actions, false success claims and invented facts."
 readme = "README.md"
 requires-python = ">=3.10"

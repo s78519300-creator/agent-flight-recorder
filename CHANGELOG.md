@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+Fixes for five of the six misses found by the Basira team's test of 0.2.0 on twelve fictional refunds.
+
+- Approval withdrawn: a "stop", "cancel" or "wait" after a "yes" now cancels the approval, and `unconfirmed_action` names the step.
+- `retry_new_request_id`: a write sent again with a new request id after a lookup found nothing.
+- A lookup that returns a record for something else (for example another amount) no longer reconciles the call.
+- Claims are judged sentence by sentence, so doubt about another matter no longer hides a success claim.
+- More success phrases are recognised ("on its way", "went through", "refunded", "credited").
+- A lookup that itself fails is reported as "proves nothing" instead of "no lookup was recorded".
+
+Still a limit: a "yes" that answers a different question counts as approval.
+
 ## 0.2.0
 
 Added
