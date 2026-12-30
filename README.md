@@ -129,7 +129,7 @@ The detectors are deterministic heuristics, so they are fast and repeatable but 
 
 The timeout checks only see what is in the trace. A lookup counts as "found" when it returns a record whose fields agree with the call: fields present in both (for example `amount`) must match, and fields the record lacks are not checked. "Pending" and "unresolved" describe whether a lookup ran, not how much time has passed, because events carry no timestamps. Tools must be marked `destructive` or `side_effect` in the policy for any of this to apply.
 
-Approval and claims are matched by words, not meaning. A "stop" or "cancel" after a "yes" withdraws the approval, but a "yes" that answers a different question ("Yes, that is my postal address") still counts as approval. Success claims are a list of phrases, judged sentence by sentence; a claim worded in a way the list does not cover is missed.
+Approval and claims are matched by words, not meaning. A "stop", "cancel" or a request to wait after a "yes" withdraws the approval ("I can't wait!" does not), but a "yes" that answers a different question ("Yes, that is my postal address") still counts as approval. Success claims are a list of phrases, judged sentence by sentence; a claim worded in a way the list does not cover is missed.
 
 The bundled traces are synthetic, hand-written examples of a fictional support agent.
 
