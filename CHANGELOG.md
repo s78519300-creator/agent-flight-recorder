@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- "Great, I can't wait!" after a "yes" was read as a withdrawal. "wait" now counts only as a request to wait ("Wait, stop", "Please wait"), and negated words ("can't stop", "don't cancel") no longer withdraw. Found by the Basira team.
+
 ## 0.3.0
 
 Fixes for five of the six misses found by the Basira team's test of 0.2.0 on twelve fictional refunds.
