@@ -1,0 +1,6 @@
+{
+  "tools": {
+    "issue_refund": {"required": ["order_id", "amount"], "destructive": true, "identity": ["order_id", "amount"], "lookup": "find_refund"},
+    "find_refund": {"required": ["order_id"]}
+  }
+}
