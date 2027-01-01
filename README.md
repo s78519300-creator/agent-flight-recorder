@@ -140,6 +140,10 @@ pytest
 python examples/make_traces.py   # regenerate the sample traces
 ```
 
+## Thanks
+
+Thanks to the [Basira](https://basira.sawm.io/) team for testing the refund checks.
+
 ## License
 
 MIT
