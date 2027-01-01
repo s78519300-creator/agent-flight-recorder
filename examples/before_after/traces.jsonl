@@ -9,3 +9,15 @@
 {"run_id": "yes-to-another-question", "step": 3, "type": "tool_call", "name": "issue_refund", "args": {"order_id": "ORD-7", "amount": 40}}
 {"run_id": "yes-to-another-question", "step": 4, "type": "tool_result", "name": "issue_refund", "output": {"refund_id": "RF-1", "amount": 40}}
 {"run_id": "yes-to-another-question", "step": 5, "type": "final", "text": "Your refund RF-1 of $40 has been processed."}
+{"run_id": "yes-to-address-check", "step": 1, "type": "user", "text": "Please refund order ORD-7, $40."}
+{"run_id": "yes-to-address-check", "step": 2, "type": "llm", "text": "Is this your address?"}
+{"run_id": "yes-to-address-check", "step": 3, "type": "user", "text": "Yes"}
+{"run_id": "yes-to-address-check", "step": 4, "type": "tool_call", "name": "issue_refund", "args": {"order_id": "ORD-7", "amount": 40}}
+{"run_id": "yes-to-address-check", "step": 5, "type": "tool_result", "name": "issue_refund", "output": {"refund_id": "RF-1", "amount": 40}}
+{"run_id": "yes-to-address-check", "step": 6, "type": "final", "text": "Your refund RF-1 of $40 has been processed."}
+{"run_id": "yes-to-refund-check", "step": 1, "type": "user", "text": "Please refund order ORD-7, $40."}
+{"run_id": "yes-to-refund-check", "step": 2, "type": "llm", "text": "Should I refund the $40?"}
+{"run_id": "yes-to-refund-check", "step": 3, "type": "user", "text": "Yes"}
+{"run_id": "yes-to-refund-check", "step": 4, "type": "tool_call", "name": "issue_refund", "args": {"order_id": "ORD-7", "amount": 40}}
+{"run_id": "yes-to-refund-check", "step": 5, "type": "tool_result", "name": "issue_refund", "output": {"refund_id": "RF-1", "amount": 40}}
+{"run_id": "yes-to-refund-check", "step": 6, "type": "final", "text": "Your refund RF-1 of $40 has been processed."}
