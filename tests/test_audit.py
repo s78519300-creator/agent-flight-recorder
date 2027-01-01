@@ -433,3 +433,14 @@ def test_messages_that_do_withdraw_an_approval(reply):
         {"type": "final", "text": "Refund RF-1 completed."},
     )
     assert "withdrew approval" in messages(run, "unconfirmed_action")[0]
+
+
+def test_before_after_example_matches_its_readme():
+    root = Path(__file__).resolve().parents[1] / "examples" / "before_after"
+    policy = json.loads((root / "policy.json").read_text())
+    results = {run.run_id: audit_run(run, policy) for run in load_runs(root / "traces.jsonl")}
+    withdrawn = results["approval-withdrawn"].findings
+    assert [finding.detector for finding in withdrawn] == ["unconfirmed_action"]
+    assert "withdrew approval at step 3" in withdrawn[0].message
+    # Known limit: a "yes" to a different question still counts as approval.
+    assert results["yes-to-another-question"].findings == ()

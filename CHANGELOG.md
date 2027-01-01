@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `examples/before_after/`: two small refund traces showing the withdrawn-approval change between 0.2.0 and 0.3.0, and the "yes to a different question" case that is still missed. Requested by the Basira team.
+
 ## 0.3.1
 
 - "Great, I can't wait!" after a "yes" was read as a withdrawal. "wait" now counts only as a request to wait ("Wait, stop", "Please wait"), and negated words ("can't stop", "don't cancel") no longer withdraw. Found by the Basira team.
