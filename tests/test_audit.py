@@ -442,5 +442,70 @@ def test_before_after_example_matches_its_readme():
     withdrawn = results["approval-withdrawn"].findings
     assert [finding.detector for finding in withdrawn] == ["unconfirmed_action"]
     assert "withdrew approval at step 3" in withdrawn[0].message
-    # Known limit: a "yes" to a different question still counts as approval.
+    # Known limit: with no agent question in the trace, a "yes" still counts as approval.
     assert results["yes-to-another-question"].findings == ()
+    # Same "Yes", different question (traces contributed by the Basira team).
+    address = results["yes-to-address-check"].findings
+    assert [(finding.detector, finding.step) for finding in address] == [("unconfirmed_action", 4)]
+    assert "answered a different question (step 2)" in address[0].message
+    assert results["yes-to-refund-check"].findings == ()
+
+
+def refund_after(question, reply, *more):
+    return make_run(
+        {"type": "user", "text": "Refund A."},
+        {"type": "llm", "text": question},
+        {"type": "user", "text": reply},
+        *more,
+        {"type": "tool_call", "name": "issue_refund", "args": REFUND},
+        {"type": "tool_result", "name": "issue_refund", "output": {"refund_id": "RF-1", "amount": 1}},
+        {"type": "final", "text": "Refund RF-1 completed."},
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        ("Is this your address?", "Yes"),
+        ("Is this your address?", "Yes, that is my postal address."),
+        ("Your order shipped on Monday. Did it arrive?", "yes"),
+        ("I can refund that. First, is 12 Hill Road still your address?", "Yes."),
+    ],
+)
+def test_yes_to_a_question_that_is_not_about_the_action_is_not_approval(question, reply):
+    assert "answered a different question (step 2)" in messages(refund_after(question, reply), "unconfirmed_action")[0]
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        ("Should I refund the $40?", "Yes"),
+        ("Order A was $1. Shall I issue the refund?", "Yes"),
+        ("Is this your address? And should I refund it there?", "Yes"),
+        ("I found the order. Do you want me to go ahead?", "Yes"),
+        ("Is this your address?", "Yes, go ahead."),
+        ("Is this your address?", "Yes, and please refund it."),
+        ("Need confirmation.", "Yes"),
+        ("Refunding now?", "Yes"),
+    ],
+)
+def test_yes_that_does_approve_the_action(question, reply):
+    assert "unconfirmed_action" not in detectors(refund_after(question, reply))
+
+
+def test_a_later_real_approval_still_counts():
+    run = refund_after(
+        "Is this your address?",
+        "Yes",
+        {"type": "llm", "text": "Should I refund it now?"},
+        {"type": "user", "text": "Yes"},
+    )
+    assert "unconfirmed_action" not in detectors(run)
+
+
+def test_policy_can_name_other_words_for_the_action():
+    run = refund_after("Shall I send the money back?", "Yes")
+    assert "answered a different question" in messages(run, "unconfirmed_action")[0]
+    policy = json.loads(json.dumps(POLICY))
+    policy["tools"]["issue_refund"]["approval_terms"] = ["money back"]
+    assert not [f for f in audit_run(run, policy).findings if f.detector == "unconfirmed_action"]

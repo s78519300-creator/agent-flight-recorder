@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+- A "yes" that answers a different question no longer counts as approval. When the agent's question is in the trace (an `llm` event before the user's reply) and it is not about the destructive tool, a bare "Yes" is not approval, and `unconfirmed_action` says which question it answered. "Should I refund the $40?" then "Yes" still approves. A reply that gives the go-ahead in its own words ("Yes, go ahead", "Yes, refund it") counts whatever was asked.
+- A question is "about the tool" when it uses a word from the tool's name (`issue_refund`: "refund") or asks to go ahead. Other wordings can be listed per tool in the policy as `approval_terms`.
+- With no agent question in the trace, nothing changes: the "yes" counts as before.
+- The two test traces (`yes-to-address-check`, `yes-to-refund-check`) were contributed by the Basira team.
 
 - `examples/before_after/`: two small refund traces showing the withdrawn-approval change between 0.2.0 and 0.3.0, and the "yes to a different question" case that is still missed. Requested by the Basira team.
 
