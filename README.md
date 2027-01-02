@@ -17,6 +17,10 @@ An agent can say *"Your refund has been processed successfully"* right after the
 
 Agent Flight Recorder audits agent traces against an explicit policy and ties each finding to the exact step that caused it. It is deterministic, needs no API keys, and can gate a CI pipeline.
 
+> **Want this run on your own agent?** I do a fixed-price audit of what an agent does when a write goes wrong (a refund that times out, an email sent twice, an approval that was never given): a 10-scenario pilot for €450 or a 40-scenario audit for €1,350, on test accounts only. Details are in [AUDIT.md](https://github.com/s78519300-creator/onceguard/blob/main/AUDIT.md).
+>
+> The Basira team tested this tool on 12 fictional refund cases. Version 0.2.0 gave the expected verdict on 6 of them; since 0.3.0 it gives it on 11. The [changelog](CHANGELOG.md) says what changed and what is still missed.
+
 ## What it catches
 
 | Detector | Severity | The failure it finds |
